@@ -1,38 +1,41 @@
 {
-  "version": 1,
+  "version": 2,
   "profile": {
-    "install": {
-      "executable": "node",
-      "args": [
-        ".ldc/setup.mjs"
-      ],
-      "cwd": ".",
-      "timeoutMs": 900000
-    },
+    "install": [
+      {
+        "id": "setup",
+        "executable": "node",
+        "args": [".ldc/setup.mjs"],
+        "cwd": ".",
+        "timeoutMs": 900000
+      }
+    ],
     "services": [
       {
         "id": "sdk-preview",
         "executable": "node",
-        "args": [
-          ".ldc/preview.mjs",
-          "${port:sdk-preview}"
-        ],
+        "args": [".ldc/preview.mjs", "${port:sdk-preview}"],
         "cwd": ".",
         "timeoutMs": 300000,
-        "port": 8787,
-        "dynamic": true,
-        "healthPath": "/",
-        "healthTimeoutMs": 30000
+        "port": {
+          "preferred": 8787,
+          "dynamic": true
+        },
+        "readiness": {
+          "kind": "http",
+          "path": "/",
+          "timeoutMs": 30000
+        },
+        "preview": {
+          "path": "/"
+        }
       }
     ],
     "checks": [
       {
         "id": "check",
         "executable": "npm",
-        "args": [
-          "run",
-          "check"
-        ],
+        "args": ["run", "check"],
         "cwd": ".",
         "timeoutMs": 900000,
         "required": true
