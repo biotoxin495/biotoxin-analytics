@@ -16,6 +16,18 @@ This is the reusable package only. Each consumer owns route definitions, event s
 8. Set an appropriate CSP for the Google script/collection endpoints if site CSP blocks them; use Google's current guidance to allow the minimum appropriate origins. Do not weaken protections globally. Use the nonce field if applicable. See https://developers.google.com/tag-platform/security/guides/csp .
 9. Run local checks and build. Deploy; perform browser acceptance checklist below. Keep release rollback available (restore previous package and configuration).
 
+## Cloudflare Pages
+
+All package configuration is public build-time data. Set `VITE_GA_MEASUREMENT_ID` as a Pages build variable for Production only; leave it unset for previews (the SDK then stays off and `diagnose()` reports a warning, not an error, while `enabled` is false). A changed variable needs a rebuild. Never put reporting credentials (service accounts, OAuth tokens, Measurement Protocol secrets) in any build variable of a public site. Keep sensitive workflows in separate documents or projects that do not import this package. See `examples/cloudflare-pages/README.md`. Account and property setup stay operator actions.
+
+## Local verification before rollout
+
+1. `analytics.diagnose()` in a production-mode build on the real hostname: no `error` issues.
+2. `examples/consumer-regression/` against your own registry (offline, synthetic ID).
+3. `npm run release:check` in this repository before tagging, so the tagged `dist/` is exactly the compiled source.
+
+These prove the package's behaviour for your configuration; they do not replace the manual browser acceptance below or any GA4 property settings.
+
 ## Event schema examples
 
 | Event | Parameters (examples) |

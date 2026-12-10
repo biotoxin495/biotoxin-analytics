@@ -8,7 +8,7 @@ A consent-first, reusable Google Analytics 4 integration for independently deplo
 
 1. Extract this repository and upload its contents to `biotoxin495/biotoxin-analytics` on GitHub (suggested name; choose visibility yourself).
 2. In GitHub, create the `v0.1.0` release/tag after uploading all files. The compiled `dist/` is intentionally checked in; do not delete it.
-3. For maintenance, run `npm install`, `npm run check`, commit any changes to `dist/` and release a new immutable version. CI checks that output is current.
+3. For maintenance, run `npm install`, `npm run check`, commit any changes to `dist/` and release a new immutable version. There is no routine hosted CI: run `npm run release:check` locally before tagging; it fails if the committed `dist/` differs from a fresh build.
 4. In each consuming frontend, install the pinned version (assuming the suggested repository name):
 
 ```sh
@@ -65,6 +65,30 @@ analytics.track('data_export', {format: 'csv'});
 
 Events are dropped before consent, until the Google script loads, and if the event or parameter is invalid. Do not retry dropped events or buffer pre-consent actions. A true return means the command was handed to the Google tag, not verified delivery. React users may call `useAnalytics()` within the provider and `useAnalyticsSnapshot()` for reactive status. For plain JS use the core directly: `start('home')`, `page('budgets')`, `setConsent('granted'|'denied')`, `track(...)`, `subscribe(...)`. Provide equivalent consent UI and a readily accessible withdrawal control. See `examples/react-vite/` and `docs/INTEGRATION.md`.
 
+### Typed registries, route resolver and diagnostics
+
+`definePages()` and `defineEvents()` are identity helpers that keep literal types, so page keys, event names and parameter values are checked at compile time (runtime validation is unchanged and still authoritative). Existing untyped usage compiles unchanged.
+
+```ts
+import {createAnalytics, createRouteResolver, defineEvents, definePages} from '@biotoxin/analytics';
+export const pages = definePages({home: {path: '/', title: 'Home'}, detail: {path: '/items/detail', title: 'Item details'}});
+export const events = defineEvents({data_export: {format: {type: 'enum', values: ['csv', 'json']}}});
+export const pageKeyFor = createRouteResolver({'/': 'home', '/items/:id': 'detail'}); // pathname only; unmatched -> 'unregistered'
+export const analytics = createAnalytics({/* ... */ pages, events});
+analytics.track('data_export', {format: 'csv'});   // ok
+// analytics.track('data_export', {format: 'pdf'}); // compile error
+```
+
+`analytics.diagnose(pageKey?)` (or the pure `diagnoseOptions(options, runtime?)` for build scripts) returns `{ok, eligible, issues[]}` with stable codes: `disabled`, `missing_measurement_id`, `invalid_measurement_id`, `missing_allowed_hosts`, `invalid_allowed_host`, `host_not_allowed`, `insecure_protocol`, `no_pages`, `invalid_page`, `unregistered_page`, `invalid_event`, `invalid_consent_days`, `consent_storage_unavailable`, `browser_unavailable`, `existing_google_tag`, `duplicate_client`. Diagnostics are read-only: they never load a tag, write storage or cookies, attach listeners or send anything, regardless of consent, and messages never contain the measurement ID, titles or other identifiers. `eligible` says whether `start()` would be allowed to proceed (still subject to consent) and is `null` when no browser is available.
+
+### Reference consent UI
+
+`<ConsentBanner variant="panel" />` is the reference settings variant: a labelled region that also states the current choice, with Decline and Allow rendered as identical buttons (no preselection), Escape closing settings (never the first-visit prompt) and focus returning to the control that opened it. `AnalyticsSettingsButton` exposes `aria-expanded`. Entrance animation applies only under `prefers-reduced-motion: no-preference`; forced-colors borders are provided. Theme through the existing `--bt-*` CSS variables.
+
+### Offline privacy regression kit
+
+`@biotoxin/analytics/testing` simulates a browser in Node and runs the portfolio privacy scenarios against **your** page/event registry with a synthetic measurement ID. No network, no GA account. See `examples/consumer-regression/` for a copy-in script and checklist, and `examples/cloudflare-pages/` for build-time configuration.
+
 ## Configure GA4 before deployment
 
 - Reuse/create an individual GA4 property and web stream for each public app. Set the correct measurement ID, e.g. in Coolify's build-time `VITE_GA_MEASUREMENT_ID` variable. Rebuild to apply changes. There is no secret in this ID.
@@ -87,11 +111,12 @@ Events are dropped before consent, until the Google script loads, and if the eve
 
 ```sh
 npm install
-npm run check
-npm pack --dry-run
+npm run check          # build, type tests, unit/React(jsdom)/kit tests, React syntax check, npm pack dry run
+npm run test:browser   # optional: real Chromium, fully offline (needs Playwright)
+npm run release:check  # before tagging: also fails if committed dist/ differs from a fresh build
 ```
 
-`npm run check` builds declarations and JavaScript, runs the Node mock-browser regression suite, and syntax-checks the React adapter. Live browser and GA4 validation is a separate required integration step. See the acceptance checklist in `docs/INTEGRATION.md`. React is a peer dependency only; the consumer owns its React version.
+`npm run check` builds declarations and JavaScript, type-checks the public typing contract (`tests/types`), runs the Node mock-browser, diagnostics, privacy-kit and React/jsdom suites, syntax-checks the React adapter and dry-runs `npm pack` against an allowlist of package contents. Live browser and GA4 validation is a separate required integration step. See the acceptance checklist in `docs/INTEGRATION.md`. React is a peer dependency only; the consumer owns its React version.
 
 ## References
 

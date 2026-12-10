@@ -15,6 +15,15 @@
 .bt-analytics-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .bt-analytics-actions button { flex: 1; min-width: max-content; color: var(--bt-text); background: var(--bt-bg); border: 1px solid var(--bt-border); border-radius: 7px; padding: 9px 12px; font: inherit; font-size: 13px; min-height: 44px; cursor: pointer; }
 .bt-analytics-actions button:hover { background: var(--bt-hover); }
+.bt-analytics-status { color: var(--bt-text) !important; font-weight: 600; }
+.bt-analytics-consent--panel { max-width: 560px; flex-direction: column; align-items: stretch; }
+.bt-analytics-actions button:focus-visible { outline-offset: 2px; }
 .bt-analytics-consent :focus-visible { outline: 2px solid #5284e0; outline-offset: 3px; }
 @media (max-width: 580px) { .bt-analytics-consent { flex-direction: column; align-items: stretch; gap: 12px; max-height: 70dvh; overflow: auto; } }
 @media (prefers-color-scheme: dark) { .bt-analytics-consent { --bt-bg: #191919; --bt-text: #f5f5f5; --bt-muted: #b5b5b5; --bt-border: #484848; --bt-hover: #292929; } }
+@media (prefers-reduced-motion: no-preference) {
+  .bt-analytics-consent { animation: bt-analytics-in 160ms ease-out; }
+  .bt-analytics-actions button { transition: background-color 120ms ease; }
+}
+@keyframes bt-analytics-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (forced-colors: active) { .bt-analytics-consent, .bt-analytics-actions button { border: 1px solid CanvasText; } }

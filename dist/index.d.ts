@@ -1,3 +1,7 @@
+import { type DiagnosticReport } from './diagnostics.js';
+export { diagnoseOptions } from './diagnostics.js';
+export type { Diagnostic, DiagnosticCode, DiagnosticReport, DiagnosticRuntime, DiagnosticSeverity } from './diagnostics.js';
+export { createRouteResolver } from './routes.js';
 /** Public route labels and enumerated event values must be developer-authored, never user input. */
 export type Consent = 'unknown' | 'granted' | 'denied';
 export type Status = 'disabled' | 'idle' | 'loading' | 'ready' | 'error';
@@ -21,7 +25,22 @@ export type Snapshot = Readonly<{
     status: Status;
     settingsOpen: boolean;
 }>;
-export type Options = {
+export type Pages = Readonly<Record<string, Page>>;
+/** Registered page keys of a registry (see definePages). */
+export type PageKey<P extends Pages = Pages> = Extract<keyof P, string>;
+type ParamValue<R> = R extends {
+    type: 'enum';
+    values: readonly (infer V)[];
+} ? V : R extends {
+    type: 'number';
+} ? number : R extends {
+    type: 'boolean';
+} ? boolean : never;
+/** Parameters accepted for one event. Broad (string-keyed) schemas fall back to the legacy loose record. */
+export type EventParams<D> = string extends keyof D ? Readonly<Record<string, unknown>> : {
+    readonly [K in keyof D]?: ParamValue<D[K]>;
+};
+export type Options<P extends Pages = Pages, E extends EventSchema = EventSchema> = {
     measurementId?: string;
     /** Explicit production opt-in; no collection unless true. */
     enabled?: boolean;
@@ -31,16 +50,16 @@ export type Options = {
     consentVersion?: string;
     consentDays?: number;
     /** Static allowlist; select page keys on navigation. */
-    pages: Readonly<Record<string, Page>>;
-    events?: EventSchema;
+    pages: P;
+    events?: E;
     debug?: boolean;
     /** Optional CSP nonce for the script. */
     nonce?: string;
 };
-export interface Analytics {
-    start(pageKey: string): void;
-    page(pageKey: string): boolean;
-    track(event: string, params?: Readonly<Record<string, unknown>>): boolean;
+export interface Analytics<P extends Pages = Pages, E extends EventSchema = EventSchema> {
+    start(pageKey: PageKey<P>): void;
+    page(pageKey: PageKey<P>): boolean;
+    track<K extends Extract<keyof E, string>>(event: K, params?: EventParams<E[K]>): boolean;
     setConsent(choice: 'granted' | 'denied'): void;
     openSettings(): void;
     closeSettings(): void;
@@ -48,6 +67,14 @@ export interface Analytics {
     getSnapshot(): Snapshot;
     /** Stop collection for the document lifetime, e.g. on entering a private route. */
     stop(): void;
+    /**
+     * Read-only configuration/runtime report with stable codes. Never loads a tag, writes storage or cookies,
+     * attaches listeners or sends anything, regardless of consent.
+     */
+    diagnose(pageKey?: PageKey<P>): DiagnosticReport;
 }
+/** Identity helpers that preserve literal types so page keys and event parameters are checked at compile time. */
+export declare const definePages: <const P extends Pages>(pages: P) => P;
+export declare const defineEvents: <const E extends EventSchema>(events: E) => E;
 export declare const serverSnapshot: () => Snapshot;
-export declare function createAnalytics(options: Options): Analytics;
+export declare function createAnalytics<const P extends Pages = Pages, const E extends EventSchema = EventSchema>(options: Options<P, E>): Analytics<P, E>;
