@@ -1,3 +1,7 @@
+import {consentDaysProblem, diagnoseOptions, eventProblem, gateCode, pageProblem, type DiagnosticReport} from './diagnostics.js';
+export {diagnoseOptions} from './diagnostics.js';
+export type {Diagnostic, DiagnosticCode, DiagnosticReport, DiagnosticRuntime, DiagnosticSeverity} from './diagnostics.js';
+export {createRouteResolver} from './routes.js';
 /** Public route labels and enumerated event values must be developer-authored, never user input. */
 export type Consent = 'unknown' | 'granted' | 'denied';
 export type Status = 'disabled' | 'idle' | 'loading' | 'ready' | 'error';
@@ -5,7 +9,13 @@ export type Page = Readonly<{path: string; title: string}>;
 export type Parameter = {type:'enum'; values: readonly string[]} | {type:'number'; min:number; max:number} | {type:'boolean'};
 export type EventSchema = Readonly<Record<string, Readonly<Record<string, Parameter>>>>;
 export type Snapshot = Readonly<{consent:Consent; status:Status; settingsOpen:boolean}>;
-export type Options = {
+export type Pages = Readonly<Record<string, Page>>;
+/** Registered page keys of a registry (see definePages). */
+export type PageKey<P extends Pages = Pages> = Extract<keyof P, string>;
+type ParamValue<R> = R extends {type:'enum'; values: readonly (infer V)[]} ? V : R extends {type:'number'} ? number : R extends {type:'boolean'} ? boolean : never;
+/** Parameters accepted for one event. Broad (string-keyed) schemas fall back to the legacy loose record. */
+export type EventParams<D> = string extends keyof D ? Readonly<Record<string, unknown>> : {readonly [K in keyof D]?: ParamValue<D[K]>};
+export type Options<P extends Pages = Pages, E extends EventSchema = EventSchema> = {
   measurementId?: string;
   /** Explicit production opt-in; no collection unless true. */
   enabled?: boolean;
@@ -15,16 +25,16 @@ export type Options = {
   consentVersion?: string;
   consentDays?: number;
   /** Static allowlist; select page keys on navigation. */
-  pages: Readonly<Record<string, Page>>;
-  events?: EventSchema;
+  pages: P;
+  events?: E;
   debug?: boolean;
   /** Optional CSP nonce for the script. */
   nonce?: string;
 };
-export interface Analytics {
-  start(pageKey: string): void;
-  page(pageKey: string): boolean;
-  track(event: string, params?: Readonly<Record<string, unknown>>): boolean;
+export interface Analytics<P extends Pages = Pages, E extends EventSchema = EventSchema> {
+  start(pageKey: PageKey<P>): void;
+  page(pageKey: PageKey<P>): boolean;
+  track<K extends Extract<keyof E, string>>(event: K, params?: EventParams<E[K]>): boolean;
   setConsent(choice: 'granted'|'denied'): void;
   openSettings(): void;
   closeSettings(): void;
@@ -32,51 +42,43 @@ export interface Analytics {
   getSnapshot(): Snapshot;
   /** Stop collection for the document lifetime, e.g. on entering a private route. */
   stop(): void;
+  /**
+   * Read-only configuration/runtime report with stable codes. Never loads a tag, writes storage or cookies,
+   * attaches listeners or sends anything, regardless of consent.
+   */
+  diagnose(pageKey?: PageKey<P>): DiagnosticReport;
 }
+/** Identity helpers that preserve literal types so page keys and event parameters are checked at compile time. */
+export const definePages = <const P extends Pages>(pages: P): P => pages;
+export const defineEvents = <const E extends EventSchema>(events: E): E => events;
 const DEFAULT_DENIED = {analytics_storage:'denied', ad_storage:'denied', ad_user_data:'denied', ad_personalization:'denied'} as const;
 const GRANTED = {...DEFAULT_DENIED, analytics_storage:'granted'} as const;
 const BASE: Snapshot = Object.freeze({consent:'unknown',status:'disabled',settingsOpen:false});
 export const serverSnapshot = ():Snapshot => BASE;
 const own = (obj:object,key:string)=>Object.prototype.hasOwnProperty.call(obj,key);
-const EVENT = /^[a-z][a-z0-9_]{0,39}$/;
-const RESERVED = /^(ga_|google_|firebase_|gtag\b|page_view$|session_start$|first_visit$|user_engagement$|screen_view$|click$|scroll$|file_download$|form_start$|form_submit$|search$|error$)/;
-const BLOCKED_PARAM = /^(?:user_id|client_id|session_id|page_.*|link_.*|file_.*|search_term|email|phone|name|address|url|ip|token|send_to|debug_mode|currency|value|event_.*|ga_.*|google_.*|firebase_.*)$/i;
-const STATIC_TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
-const STATIC_PATH = /^\/(?:[a-zA-Z0-9_/-]*)(?:#[a-zA-Z0-9_/-]+)?$/;
 const OWNER = Symbol.for('@biotoxin/analytics.owner');
 type Browser = Window & {dataLayer?: unknown[]; gtag?: (...args:unknown[])=>void; [key: symbol]: unknown; [key: string]:unknown};
 type RecordValue = {version:string;choice:'granted'|'denied';expires:number};
 
-export function createAnalytics(options: Options): Analytics {
+export function createAnalytics<const P extends Pages = Pages, const E extends EventSchema = EventSchema>(options: Options<P, E>): Analytics<P, E> {
   // Copy configuration so consumer mutation can't replace the allowlist at runtime.
-  const o = {...options, allowedHosts:[...options.allowedHosts]};
+  const o = {...options, allowedHosts:[...options.allowedHosts]} as Options & {allowedHosts: string[]};
   const pages = new Map<string,Page>();
   for(const [key,p] of Object.entries(o.pages)) {
-    if(!STATIC_TOKEN.test(key) || !STATIC_PATH.test(p.path) || p.path.startsWith('//') || p.path.includes('//#') || !p.title.trim() || p.title.length>100 || /[@<>\r\n]/.test(p.title)) throw new Error(`Invalid static page definition: ${key}`);
+    const bad=pageProblem(key,p); if(bad) throw new Error(bad.message);
     pages.set(key,{...p});
   }
   const schemas = new Map<string,Map<string,Parameter>>();
   for(const [event,defs] of Object.entries(o.events??{})) {
-    if(!EVENT.test(event)||RESERVED.test(event)) throw new Error(`Invalid custom event: ${event}`);
-    if(Object.keys(defs).length>20) throw new Error(`Too many parameters: ${event}`);
+    const bad=eventProblem(event,defs); if(bad) throw new Error(bad.message);
     const params = new Map<string,Parameter>();
-    for(const [name,rule] of Object.entries(defs)) {
-      if(!EVENT.test(name)||BLOCKED_PARAM.test(name)) throw new Error(`Invalid parameter: ${name}`);
-      if(rule.type==='enum') {
-        if(!rule.values.length||rule.values.some(v=>!STATIC_TOKEN.test(v))) throw new Error(`Invalid enum: ${name}`);
-        params.set(name,{type:'enum',values:[...rule.values]});
-      } else if(rule.type==='number') {
-        if(!Number.isFinite(rule.min)||!Number.isFinite(rule.max)||rule.min>rule.max) throw new Error(`Invalid range: ${name}`);
-        params.set(name,{...rule});
-      } else if(rule.type==='boolean') params.set(name,{type:'boolean'});
-      else throw new Error(`Unknown parameter type: ${name}`);
-    }
+    for(const [name,rule] of Object.entries(defs)) params.set(name, rule.type==='enum'?{type:'enum',values:[...rule.values]}:rule.type==='number'?{...rule}:{type:'boolean'});
     schemas.set(event,params);
   }
   const id = o.measurementId?.trim()??'';
   const version = o.consentVersion??'1';
   const days = o.consentDays??180;
-  if(!Number.isFinite(days)||days<=0||days>365) throw new Error('consentDays must be between 0 and 365');
+  const badDays=consentDaysProblem(days); if(badDays) throw new Error(badDays.message);
   const key = `biotoxin.analytics.${id}.consent`;
   const prefix = `bt_${id.replace(/[^A-Z0-9]/g,'').toLowerCase()}`;
   const disableKey = `ga-disable-${id}`;
@@ -173,11 +175,11 @@ export function createAnalytics(options: Options): Analytics {
   }
   function onStorage(e:StorageEvent){if(e.key===key||e.key===null)apply(readConsent(e.key===null?null:e.newValue));}
   function onResume(){fresh();}
-  const client:Analytics={
+  const client:Analytics<any,any>={
     start(pageKey){
       if(started||stopped||typeof window==='undefined'||typeof document==='undefined')return;
       started=true;
-      if(!o.enabled||!/^G-[A-Z0-9]{6,20}$/.test(id)||!o.allowedHosts.includes(window.location.hostname)||window.location.protocol!=='https:')return;
+      if(gateCode(o,id,window.location.hostname,window.location.protocol))return;
       if(!pages.has(pageKey))return;
       w=window as unknown as Browser; d=document;
       if(w[OWNER]&&w[OWNER]!==client){w=undefined;d=undefined;return;}
@@ -218,9 +220,23 @@ export function createAnalytics(options: Options): Analytics {
       if(stopped)return;stopped=true;stopSending();
       if(w){if(expiryTimer!==undefined)w.clearTimeout(expiryTimer);w.removeEventListener('storage',onStorage);w.removeEventListener('focus',onResume);}
       d?.removeEventListener('visibilitychange',onResume);update({status:'disabled',settingsOpen:false});
+    },
+    diagnose(pageKey){
+      // Read-only: inspects globals but never writes, listens, loads or sends.
+      const win=typeof window==='undefined'?undefined:window as unknown as Browser;
+      const doc=typeof document==='undefined'?undefined:document;
+      if(!win||!doc)return diagnoseOptions(o,{},pageKey);
+      let storage:'available'|'unavailable'='available';
+      try{win.localStorage.getItem(key);}catch{storage='unavailable';}
+      const ours=installed&&win[OWNER]===client;
+      return diagnoseOptions(o,{
+        hostname:win.location.hostname,protocol:win.location.protocol,storage,
+        existingGoogleTag:!ours&&!!(win.gtag||win.dataLayer?.length||doc.querySelector('script[src*="googletagmanager.com/"]')),
+        duplicateClient:!!win[OWNER]&&win[OWNER]!==client,
+      },pageKey);
     }
   };
-  return client;
+  return client as Analytics<P,E>;
 }
 function referrerOrigin(value:string):string {
   try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)?u.origin+'/':'';}catch{return '';}

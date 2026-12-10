@@ -1,55 +1,41 @@
+import { consentDaysProblem, diagnoseOptions, eventProblem, gateCode, pageProblem } from './diagnostics.js';
+export { diagnoseOptions } from './diagnostics.js';
+export { createRouteResolver } from './routes.js';
+/** Identity helpers that preserve literal types so page keys and event parameters are checked at compile time. */
+export const definePages = (pages) => pages;
+export const defineEvents = (events) => events;
 const DEFAULT_DENIED = { analytics_storage: 'denied', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
 const GRANTED = { ...DEFAULT_DENIED, analytics_storage: 'granted' };
 const BASE = Object.freeze({ consent: 'unknown', status: 'disabled', settingsOpen: false });
 export const serverSnapshot = () => BASE;
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
-const EVENT = /^[a-z][a-z0-9_]{0,39}$/;
-const RESERVED = /^(ga_|google_|firebase_|gtag\b|page_view$|session_start$|first_visit$|user_engagement$|screen_view$|click$|scroll$|file_download$|form_start$|form_submit$|search$|error$)/;
-const BLOCKED_PARAM = /^(?:user_id|client_id|session_id|page_.*|link_.*|file_.*|search_term|email|phone|name|address|url|ip|token|send_to|debug_mode|currency|value|event_.*|ga_.*|google_.*|firebase_.*)$/i;
-const STATIC_TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
-const STATIC_PATH = /^\/(?:[a-zA-Z0-9_/-]*)(?:#[a-zA-Z0-9_/-]+)?$/;
 const OWNER = Symbol.for('@biotoxin/analytics.owner');
 export function createAnalytics(options) {
     // Copy configuration so consumer mutation can't replace the allowlist at runtime.
     const o = { ...options, allowedHosts: [...options.allowedHosts] };
     const pages = new Map();
     for (const [key, p] of Object.entries(o.pages)) {
-        if (!STATIC_TOKEN.test(key) || !STATIC_PATH.test(p.path) || p.path.startsWith('//') || p.path.includes('//#') || !p.title.trim() || p.title.length > 100 || /[@<>\r\n]/.test(p.title))
-            throw new Error(`Invalid static page definition: ${key}`);
+        const bad = pageProblem(key, p);
+        if (bad)
+            throw new Error(bad.message);
         pages.set(key, { ...p });
     }
     const schemas = new Map();
     for (const [event, defs] of Object.entries(o.events ?? {})) {
-        if (!EVENT.test(event) || RESERVED.test(event))
-            throw new Error(`Invalid custom event: ${event}`);
-        if (Object.keys(defs).length > 20)
-            throw new Error(`Too many parameters: ${event}`);
+        const bad = eventProblem(event, defs);
+        if (bad)
+            throw new Error(bad.message);
         const params = new Map();
-        for (const [name, rule] of Object.entries(defs)) {
-            if (!EVENT.test(name) || BLOCKED_PARAM.test(name))
-                throw new Error(`Invalid parameter: ${name}`);
-            if (rule.type === 'enum') {
-                if (!rule.values.length || rule.values.some(v => !STATIC_TOKEN.test(v)))
-                    throw new Error(`Invalid enum: ${name}`);
-                params.set(name, { type: 'enum', values: [...rule.values] });
-            }
-            else if (rule.type === 'number') {
-                if (!Number.isFinite(rule.min) || !Number.isFinite(rule.max) || rule.min > rule.max)
-                    throw new Error(`Invalid range: ${name}`);
-                params.set(name, { ...rule });
-            }
-            else if (rule.type === 'boolean')
-                params.set(name, { type: 'boolean' });
-            else
-                throw new Error(`Unknown parameter type: ${name}`);
-        }
+        for (const [name, rule] of Object.entries(defs))
+            params.set(name, rule.type === 'enum' ? { type: 'enum', values: [...rule.values] } : rule.type === 'number' ? { ...rule } : { type: 'boolean' });
         schemas.set(event, params);
     }
     const id = o.measurementId?.trim() ?? '';
     const version = o.consentVersion ?? '1';
     const days = o.consentDays ?? 180;
-    if (!Number.isFinite(days) || days <= 0 || days > 365)
-        throw new Error('consentDays must be between 0 and 365');
+    const badDays = consentDaysProblem(days);
+    if (badDays)
+        throw new Error(badDays.message);
     const key = `biotoxin.analytics.${id}.consent`;
     const prefix = `bt_${id.replace(/[^A-Z0-9]/g, '').toLowerCase()}`;
     const disableKey = `ga-disable-${id}`;
@@ -205,7 +191,7 @@ export function createAnalytics(options) {
             if (started || stopped || typeof window === 'undefined' || typeof document === 'undefined')
                 return;
             started = true;
-            if (!o.enabled || !/^G-[A-Z0-9]{6,20}$/.test(id) || !o.allowedHosts.includes(window.location.hostname) || window.location.protocol !== 'https:')
+            if (gateCode(o, id, window.location.hostname, window.location.protocol))
                 return;
             if (!pages.has(pageKey))
                 return;
@@ -293,6 +279,26 @@ export function createAnalytics(options) {
             }
             d?.removeEventListener('visibilitychange', onResume);
             update({ status: 'disabled', settingsOpen: false });
+        },
+        diagnose(pageKey) {
+            // Read-only: inspects globals but never writes, listens, loads or sends.
+            const win = typeof window === 'undefined' ? undefined : window;
+            const doc = typeof document === 'undefined' ? undefined : document;
+            if (!win || !doc)
+                return diagnoseOptions(o, {}, pageKey);
+            let storage = 'available';
+            try {
+                win.localStorage.getItem(key);
+            }
+            catch {
+                storage = 'unavailable';
+            }
+            const ours = installed && win[OWNER] === client;
+            return diagnoseOptions(o, {
+                hostname: win.location.hostname, protocol: win.location.protocol, storage,
+                existingGoogleTag: !ours && !!(win.gtag || win.dataLayer?.length || doc.querySelector('script[src*="googletagmanager.com/"]')),
+                duplicateClient: !!win[OWNER] && win[OWNER] !== client,
+            }, pageKey);
         }
     };
     return client;

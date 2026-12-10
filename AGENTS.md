@@ -6,3 +6,4 @@
 - No production IDs or secrets in this package. Each consumer configures its own measurement ID and exact hostname. No automatic router patching; disable GA4 Enhanced Measurement in consumer setup.
 - Keep the React adapter optional, lightweight, accessible and themeable. Both consent buttons must have the same prominence; include settings control and real privacy link.
 - Update regression tests and docs for changes. Run `npm run check`; commit generated `dist/` with source. Release new immutable tags; don't mutate old tags. The consuming applications pin versions.
+- `npm run check` also type-checks the public typing contract and dry-runs `npm pack`. Run `npm run release:check` before tagging: it fails when committed `dist/` differs from the compiled source. Diagnostics and the `testing` export must stay side-effect free and never include IDs or user data.

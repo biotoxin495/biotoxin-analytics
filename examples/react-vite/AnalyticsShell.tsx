@@ -3,18 +3,15 @@ import {useLocation} from 'react-router-dom';
 import {AnalyticsProvider, AnalyticsSettingsButton, ConsentBanner} from '@biotoxin/analytics/react';
 import '@biotoxin/analytics/styles.css';
 import {analytics} from './analytics';
-function publicPageKey(pathname:string):string {
-  if(pathname==='/')return 'home';
-  if(pathname==='/items')return 'listing';
-  if(/^\/items\/[a-z0-9-]+$/i.test(pathname))return 'detail';
-  if(pathname==='/privacy')return 'privacy';
-  return 'unregistered';
-}
+import {pageKeyFor} from './registry';
+
 export function AnalyticsShell({children}:{children:ReactNode}){
   const {pathname}=useLocation();
-  return <AnalyticsProvider client={analytics} page={publicPageKey(pathname)}>
+  // 'unregistered' is intentionally not a page key: the client fails closed for the rest of the document.
+  return <AnalyticsProvider client={analytics} page={pageKeyFor(pathname)}>
     {children}
     <footer><AnalyticsSettingsButton /></footer>
-    <ConsentBanner privacyHref="/privacy" />
+    {/* variant="panel" also states the current choice when settings are reopened. Decline and Allow stay identical. */}
+    <ConsentBanner privacyHref="/privacy" variant="panel" />
   </AnalyticsProvider>;
 }
