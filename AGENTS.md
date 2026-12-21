@@ -7,3 +7,5 @@
 - Keep the React adapter optional, lightweight, accessible and themeable. Both consent buttons must have the same prominence; include settings control and real privacy link.
 - Update regression tests and docs for changes. Run `npm run check`; commit generated `dist/` with source. Release new immutable tags; don't mutate old tags. The consuming applications pin versions.
 - `npm run check` also type-checks the public typing contract and dry-runs `npm pack`. Run `npm run release:check` before tagging: it fails when committed `dist/` differs from the compiled source. Diagnostics and the `testing` export must stay side-effect free and never include IDs or user data.
+
+On every task, keep milestone updates to one line (agent · step · tokens since last update → result). End with a final token total (showing cached vs. uncached tokens and cost if exposed by the harness) and flag any estimates or missing data.
