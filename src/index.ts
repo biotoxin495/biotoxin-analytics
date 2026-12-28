@@ -155,6 +155,7 @@ export function createAnalytics<const P extends Pages = Pages, const E extends E
     installed=true;
     // No measurement commands are queued until the script loads and consent is still valid.
     command('consent','default',DEFAULT_DENIED);
+    command('set','send_page_view',false);
     script=d.createElement('script');script.async=true;script.src=`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`;
     if(o.nonce)script.nonce=o.nonce;
     script.onload=()=>{if(!stopped){update({status:'ready'});if(fresh())activate();}};
