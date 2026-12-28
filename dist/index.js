@@ -151,6 +151,7 @@ export function createAnalytics(options) {
         installed = true;
         // No measurement commands are queued until the script loads and consent is still valid.
         command('consent', 'default', DEFAULT_DENIED);
+        command('set', 'send_page_view', false);
         script = d.createElement('script');
         script.async = true;
         script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`;
