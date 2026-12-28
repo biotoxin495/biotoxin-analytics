@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Disable automatic page views before the Google tag loads so only the consented, allowlisted view is sent.
+
 - Typed registries: `definePages`, `defineEvents`, generic `Options`/`Analytics` (defaults keep existing code compiling) and `createRouteResolver` for static route templates.
 - Read-only diagnostics with stable codes (`analytics.diagnose()`, `diagnoseOptions()`); `createAnalytics` now shares the same validators and keeps its original error messages.
 - Reference `variant="panel"` consent UI, Escape-to-close with focus restore, `aria-expanded` on the settings button, reduced-motion and forced-colors CSS.
